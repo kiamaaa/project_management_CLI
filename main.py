@@ -2,33 +2,39 @@ import argparse
 from models.user import User
 from models.project import Project
 from models.task import Task
+from models.task_assignment import TaskAssignment
 from utils.file_io import save_data, load_data
 
 users = []
 projects = []
 tasks = []
+assignments = []
 
 def initialize_app():
-    global users, projects, tasks
-    loaded_users, loaded_projects, loaded_tasks, next_ids = load_data()
+    global users, projects, tasks, assignments
+    loaded_users, loaded_projects, loaded_tasks, loaded_assignments, next_ids = load_data()
     
     if loaded_users is not None:
         users = loaded_users
         projects = loaded_projects
         tasks = loaded_tasks
+        assignments = loaded_assignments
+        TaskAssignment.all_assignments = assignments
         
         if next_ids:
             User._next_id = next_ids.get("user", 1)
             Project._next_id = next_ids.get("project", 1)
             Task._next_id = next_ids.get("task", 1)
+            TaskAssignment._next_id = next_ids.get("assignment", 1)
 
 def save_all():
     next_ids = {
         "user": User._next_id,
         "project": Project._next_id,
-        "task": Task._next_id
+        "task": Task._next_id,
+        "assignment": TaskAssignment._next_id
     }
-    save_data(users, projects, tasks, next_ids)
+    save_data(users, projects, tasks, assignments, next_ids)
 
 def find_user_by_name(name):
     for user in users:
@@ -52,122 +58,121 @@ def main():
     initialize_app()
     
     parser = argparse.ArgumentParser(description="Project Management CLI")
-    subparsers = parser.add_subparsers(dest="command", help="Commands")
+    subparsers = parser.add_subparsers(dest="command")
     
-    # add-user
-    parser_add_user = subparsers.add_parser("add-user", help="Add a new user")
-    parser_add_user.add_argument("--name", required=True, help="User name")
-    parser_add_user.add_argument("--email", required=True, help="User email")
+
+    p = subparsers.add_parser("add-user")
+    p.add_argument("--name", required=True)
+    p.add_argument("--email", required=True)
     
-    # list-users
-    parser_list_users = subparsers.add_parser("list-users", help="List all users")
     
-    # add-project
-    parser_add_project = subparsers.add_parser("add-project", help="Add a new project")
-    parser_add_project.add_argument("--user", required=True, help="User name")
-    parser_add_project.add_argument("--title", required=True, help="Project title")
-    parser_add_project.add_argument("--description", required=True, help="Project description")
-    parser_add_project.add_argument("--due-date", required=True, help="Due date (YYYY-MM-DD)")
+    subparsers.add_parser("list-users")
     
-    # list-projects
-    parser_list_projects = subparsers.add_parser("list-projects", help="List projects for a user")
-    parser_list_projects.add_argument("--user", required=True, help="User name")
     
-    # add-task
-    parser_add_task = subparsers.add_parser("add-task", help="Add a task to a project")
-    parser_add_task.add_argument("--project", required=True, help="Project title")
-    parser_add_task.add_argument("--title", required=True, help="Task title")
-    parser_add_task.add_argument("--assigned-to", help="User name to assign task to")
+    p = subparsers.add_parser("add-project")
+    p.add_argument("--user", required=True)
+    p.add_argument("--title", required=True)
+    p.add_argument("--description", required=True)
+    p.add_argument("--due-date", required=True)
     
-    # list-tasks
-    parser_list_tasks = subparsers.add_parser("list-tasks", help="List tasks for a project")
-    parser_list_tasks.add_argument("--project", required=True, help="Project title")
     
-    # complete-task
-    parser_complete = subparsers.add_parser("complete-task", help="Mark a task as complete")
-    parser_complete.add_argument("--task-id", type=int, required=True, help="Task ID")
+    p = subparsers.add_parser("list-projects")
+    p.add_argument("--user", required=True)
+
+    
+    p = subparsers.add_parser("add-task")
+    p.add_argument("--project", required=True)
+    p.add_argument("--title", required=True)
+    p.add_argument("--assigned-to", help="User name")
+    
+    
+    p = subparsers.add_parser("list-tasks")
+    p.add_argument("--project", required=True)
+  
+    p = subparsers.add_parser("complete-task")
+    p.add_argument("--task-id", type=int, required=True)
+    p.add_argument("--project", required=True)
     
     args = parser.parse_args()
     
     if args.command == "add-user":
-        user = find_user_by_name(args.name)
-        if user:
+        if find_user_by_name(args.name):
             print(f"User '{args.name}' already exists")
         else:
-            new_user = User(args.name, args.email)
-            users.append(new_user)
+            u = User(args.name, args.email)
+            users.append(u)
             save_all()
-            print(f"User '{args.name}' added with ID {new_user.user_id}")
+            print(f"User '{args.name}' added with ID {u.user_id}")
     
     elif args.command == "list-users":
         if not users:
-            print("No users found")
+            print("No users")
         else:
-            for user in users:
-                print(user)
+            for u in users:
+                print(u)
     
     elif args.command == "add-project":
         user = find_user_by_name(args.user)
         if not user:
             print(f"User '{args.user}' not found")
         else:
-            new_project = Project(args.title, args.description, args.due_date, user.user_id)
-            projects.append(new_project)
-            user.add_project(new_project)
+            p = Project(args.title, args.description, args.due_date, user.user_id)
+            projects.append(p)
+            user.add_project(p)
             save_all()
-            print(f"Project '{args.title}' added with ID {new_project.project_id}")
+            print(f"Project '{args.title}' added with ID {p.project_id}")
     
     elif args.command == "list-projects":
         user = find_user_by_name(args.user)
         if not user:
             print(f"User '{args.user}' not found")
         else:
-            projects_list = user.list_projects()
-            if not projects_list:
-                print(f"No projects for user '{args.user}'")
-            else:
-                for project in projects_list:
-                    print(project)
+            for p in user.list_projects():
+                print(p)
     
     elif args.command == "add-task":
         project = find_project_by_title(args.project)
         if not project:
             print(f"Project '{args.project}' not found")
         else:
-            assigned_to = None
+            task = Task(args.title)
+            tasks.append(task)
+            user = None
             if args.assigned_to:
                 user = find_user_by_name(args.assigned_to)
-                if user:
-                    assigned_to = user.user_id
-                else:
-                    print(f"User '{args.assigned_to}' not found, task will be unassigned")
-            
-            new_task = Task(args.title, assigned_to)
-            tasks.append(new_task)
-            project.add_task(new_task)
+            TaskAssignment.add_task_to_project(task, project, user)
             save_all()
-            print(f"Task '{args.title}' added to project '{args.project}' with ID {new_task.task_id}")
+            print(f"Task '{args.title}' added with ID {task.task_id}")
     
     elif args.command == "list-tasks":
         project = find_project_by_title(args.project)
         if not project:
             print(f"Project '{args.project}' not found")
         else:
-            tasks_list = project.list_tasks()
-            if not tasks_list:
+            assigns = TaskAssignment.get_tasks_by_project(project)
+            if not assigns:
                 print(f"No tasks for project '{args.project}'")
             else:
-                for task in tasks_list:
-                    print(task)
+                for a in assigns:
+                    task = find_task_by_id(a.task_id)
+                    if task:
+                        status = "done" if a.completed else task.status
+                        print(f"Task: {task.title} [{status}] (Assigned to: {a.user_id})")
     
     elif args.command == "complete-task":
         task = find_task_by_id(args.task_id)
         if not task:
-            print(f"Task with ID {args.task_id} not found")
+            print(f"Task ID {args.task_id} not found")
         else:
-            task.mark_complete()
-            save_all()
-            print(f"Task '{task.title}' marked as complete")
+            project = find_project_by_title(args.project)
+            if not project:
+                print(f"Project '{args.project}' not found")
+            else:
+                if TaskAssignment.complete_task_in_project(task, project):
+                    save_all()
+                    print(f"Task '{task.title}' marked complete in '{project.title}'")
+                else:
+                    print(f"Task not found in project '{args.project}'")
     
     else:
         parser.print_help()
